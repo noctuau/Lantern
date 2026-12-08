@@ -13,6 +13,10 @@ interface Props {
   onClose(): void;
   /** Text to pre-fill (e.g. the current selection in the command box or output). */
   initialText?: string;
+  /** Colour stops to pre-load (space-separated, in `initialMode`'s format) — e.g. "Edit colours" of a selection. */
+  initialCodes?: string;
+  /** Which colour system to open in. Defaults to xterm. */
+  initialMode?: ColourMode;
   /** The xterm presets to offer, in order (Settings › Presets). */
   presets: GradientPreset[];
   /** The HTML (truecolour) presets to offer, in order (Settings › Presets). */
@@ -27,14 +31,18 @@ const SWATCHES = Array.from({ length: 240 }, (_, i) => i + 16); // xterm 16-255,
 const BLEND_STEPS = 8;    // colours in a quick two-colour A→B blend
 const SMOOTH_PER = 6;     // colours blended between each adjacent pair when smoothing all stops
 
-export function ColourComposer({ onInsert, onClose, initialText, presets, htmlPresets, onSavePreset, onToggleFavourite }: Props) {
-  const [mode, setMode] = useState<ColourMode>('xterm');
+export function ColourComposer({ onInsert, onClose, initialText, initialCodes, initialMode, presets, htmlPresets, onSavePreset, onToggleFavourite }: Props) {
+  // Open in the seeded mode (and colours) when the caller gave them — e.g. "Edit colours" of a
+  // selection loads its colours as stops in HTML mode — otherwise default to xterm + the first preset.
+  const startMode = initialMode ?? 'xterm';
+  const startList = startMode === 'html' ? htmlPresets : presets;
+  const [mode, setMode] = useState<ColourMode>(startMode);
   const [recents] = useState(loadRecents);
   const activePresets = mode === 'html' ? htmlPresets : presets;
   const [text, setText] = useState(initialText ?? '');
-  const [codes, setCodes] = useState(presets[0]?.codes ?? '');
+  const [codes, setCodes] = useState(initialCodes ?? startList[0]?.codes ?? '');
   // The preset the codes currently match, so the dropdown shows what's selected; '' = Custom.
-  const [presetName, setPresetName] = useState(presets[0]?.name ?? '');
+  const [presetName, setPresetName] = useState(initialCodes ? '' : (startList[0]?.name ?? ''));
   const [bothways, setBothways] = useState(false);
   const [reverse, setReverse] = useState(false);
   const [random, setRandom] = useState(false);

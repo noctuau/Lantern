@@ -1,14 +1,16 @@
 /**
  * Rebuild the game's backtick colour codes from a selection of coloured output, so you can copy the
- * codes behind text the game coloured (e.g. a gradient someone posted). Each colour run becomes
- * `#rrggbb (truecolour, the form Haven's codes use), the default colour becomes `w, and the whole
- * thing ends with `w so a paste doesn't bleed. Colours are read as displayed, so an xterm or palette
- * colour comes out as its resolved hex.
+ * codes behind text the game coloured (e.g. a gradient someone posted), copy them as xterm codes, or
+ * load the selection straight into the colour composer. Each colour run becomes `#rrggbb (truecolour,
+ * the form Haven's codes use) or `NNN (the nearest xterm-256 colour); the default colour becomes `w,
+ * and the whole thing ends with `w so a paste doesn't bleed. Colours are read as displayed, so an
+ * xterm or palette colour comes out as its resolved hex (and, for xterm copy, maps back to an index).
  */
+import { hexToXterm } from './gradient';
 
 export interface ColourSeg { text: string; hex: string | null } // hex null = the pane's default colour
 
-/** Build a backtick-code string from coloured segments. Pure, so it can be unit-tested. */
+/** Build a backtick-code string from coloured segments (truecolour `#rrggbb). Pure, unit-testable. */
 export function buildColourCodes(segs: ColourSeg[]): string {
   let out = '', last = '';
   for (const s of segs) {
@@ -18,6 +20,25 @@ export function buildColourCodes(segs: ColourSeg[]): string {
     out += s.text;
   }
   if (!out) return '';
+  if (last !== '`w') out += '`w';
+  return out;
+}
+
+/**
+ * Build a backtick-code string using xterm-256 codes (`NNN) instead of truecolour. Each colour run's
+ * hex maps to the nearest xterm index; the index is zero-padded to 3 digits so a following text digit
+ * can't be swallowed into the code. Returns '' if nothing is coloured.
+ */
+export function buildXtermCodes(segs: ColourSeg[]): string {
+  let out = '', last = '', coloured = false;
+  for (const s of segs) {
+    if (!s.text) continue;
+    const code = s.hex ? '`' + String(hexToXterm(s.hex)).padStart(3, '0') : '`w';
+    if (s.hex) coloured = true;
+    if (code !== last) { out += code; last = code; }
+    out += s.text;
+  }
+  if (!out || !coloured) return '';
   if (last !== '`w') out += '`w';
   return out;
 }
@@ -32,10 +53,11 @@ export function rgbToHex(c: string | null | undefined): string | null {
 }
 
 /**
- * The current selection, if it is inside an output pane and has at least one colour, as backtick
- * codes; otherwise null. Reads the displayed colour of each selected span (CSS vars resolved).
+ * The current selection as coloured segments, if it is inside an output pane; otherwise null. Reads
+ * the displayed colour of each selected span (CSS vars resolved), with the pane's default colour as
+ * null. Line breaks in the selection are kept as "\n" on the segment they end.
  */
-export function selectionColourCodes(): string | null {
+export function selectionSegments(): ColourSeg[] | null {
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
   const range = sel.getRangeAt(0);
@@ -62,6 +84,38 @@ export function selectionColourCodes(): string | null {
     if (hex && defaultHex && hex.toLowerCase() === defaultHex.toLowerCase()) hex = null;
     segs.push({ text, hex });
   }
+  return segs.length ? segs : null;
+}
+
+/**
+ * The selection's colours as backtick truecolour codes (`#rrggbb), or null if it holds no colour or
+ * isn't in an output pane.
+ */
+export function selectionColourCodes(): string | null {
+  const segs = selectionSegments();
+  if (!segs) return null;
   const codes = buildColourCodes(segs);
   return codes && codes.includes('`#') ? codes : null;
+}
+
+/** The selection's colours as backtick xterm codes (`NNN), or null if it holds no colour. */
+export function selectionXtermCodes(): string | null {
+  const segs = selectionSegments();
+  if (!segs) return null;
+  const codes = buildXtermCodes(segs);
+  return codes || null;
+}
+
+/**
+ * The selection as a seed for the colour composer: its plain text, plus the distinct colours it uses
+ * (consecutive duplicates merged) as a space-separated #rrggbb list to load as gradient stops. Null
+ * if the selection holds no colour.
+ */
+export function selectionColourSeed(): { text: string; codes: string } | null {
+  const segs = selectionSegments();
+  if (!segs) return null;
+  const text = segs.map((s) => s.text).join('');
+  const hexes: string[] = [];
+  for (const s of segs) if (s.hex && s.hex !== hexes[hexes.length - 1]) hexes.push(s.hex);
+  return hexes.length ? { text, codes: hexes.join(' ') } : null;
 }

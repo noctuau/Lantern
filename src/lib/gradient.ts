@@ -22,6 +22,23 @@ export function xtermHex(n: number): string {
   return h || '';
 }
 
+/**
+ * Nearest xterm-256 index for a #rrggbb colour, by squared RGB distance over the whole 0-255 palette.
+ * An exact xterm colour maps back to itself; a truecolour maps to its closest xterm approximation.
+ */
+export function hexToXterm(hex: string): number {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return 0;
+  let best = 0, bestD = Infinity;
+  for (let n = 0; n < 256; n++) {
+    const p = hexToRgb(xtermHex(n));
+    if (!p) continue;
+    const d = (p[0] - rgb[0]) ** 2 + (p[1] - rgb[1]) ** 2 + (p[2] - rgb[2]) ** 2;
+    if (d < bestD) { bestD = d; best = n; if (d === 0) break; }
+  }
+  return best;
+}
+
 function shuffle<T>(a: T[]): T[] { return a.sort(() => Math.random() - 0.5); }
 
 /** [r,g,b] 0-255 for a #rgb or #rrggbb string, or null. */

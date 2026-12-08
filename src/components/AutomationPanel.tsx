@@ -44,8 +44,9 @@ function swatchColour(h: string, customColours: CustomColour[]): string {
 
 export function AutomationPanel({ world, initialTab, customColours = [], onSave, onReloadScript, onClose }: Props) {
   const [w, setW] = useState<World>(() => JSON.parse(JSON.stringify(world)) as World);
-  const [tab, setTab] = useState<Tab>(initialTab ?? 'triggers');
-  const [sel, setSel] = useState<string | null>(initialTab && !isList(initialTab) ? null : (world.triggers[0]?.id ?? null));
+  const defaultTab: Tab = initialTab ?? 'aliases';
+  const [tab, setTab] = useState<Tab>(defaultTab);
+  const [sel, setSel] = useState<string | null>(isList(defaultTab) ? (world[defaultTab][0]?.id ?? null) : null);
   const [test, setTest] = useState('');
   const [importMsg, setImportMsg] = useState('');
   const [scriptDirty, setScriptDirty] = useState(false);
@@ -165,7 +166,7 @@ export function AutomationPanel({ world, initialTab, customColours = [], onSave,
             <div className="muted small">{w.name}</div>
           </div>
           <div className="auto-tabs">
-            {(['triggers', 'aliases', 'timers', 'channels', 'script', 'options'] as Tab[]).map((t) => (
+            {(['aliases', 'triggers', 'timers', 'channels', 'script', 'options'] as Tab[]).map((t) => (
               <button key={t} className={`auto-tab ${tab === t ? 'active' : ''}`} onClick={() => switchTab(t)}>
                 {TAB_LABELS[t]}
                 {(counts[t] ?? 0) > 0 && <span className="count">{counts[t]}</span>}

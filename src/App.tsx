@@ -7,7 +7,8 @@ import { ChannelStrip, UnreadPills } from './components/ChannelStrip';
 import { InputBar } from './components/InputBar';
 import { WorldEditor } from './components/WorldEditor';
 import { ColourComposer } from './components/ColourComposer';
-import { selectionColourCodes } from './lib/selcolours';
+import { selectionColourCodes, selectionXtermCodes, selectionColourSeed } from './lib/selcolours';
+import type { ColourMode } from './lib/gradient';
 import { setSoundVolume } from './lib/sound';
 import { AutomationPanel, type PanelTab } from './components/AutomationPanel';
 import { StatusBar } from './components/StatusBar';
@@ -45,7 +46,9 @@ export function App() {
   const [highlight, setHighlight] = useState<{ worldId: string; text: string } | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerSeed, setComposerSeed] = useState('');
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; text: string; codes: string | null; inOutput: boolean; inInput: boolean } | null>(null);
+  const [composerCodes, setComposerCodes] = useState<string | undefined>(undefined);
+  const [composerMode, setComposerMode] = useState<ColourMode | undefined>(undefined);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; text: string; codes: string | null; xcodes: string | null; colourSeed: { text: string; codes: string } | null; inOutput: boolean; inInput: boolean } | null>(null);
   // Bumped to open the find bar in whichever pane is on screen (Ctrl+F, the ☰ menu, the right-click
   // menu). An optional query pre-fills the box — the right-click uses the selected text.
   const [findReq, setFindReq] = useState<{ tick: number; query?: string }>({ tick: 0 });
@@ -140,7 +143,15 @@ export function App() {
   }, [openHighlight, requestFind]);
 
   // Right-click a selection in the output or command box to offer the colour composer.
-  const openComposer = useCallback((seed: string) => { setComposerSeed(seed.trim()); setComposerOpen(true); }, []);
+  const openComposer = useCallback((seed: string) => { setComposerSeed(seed.trim()); setComposerCodes(undefined); setComposerMode(undefined); setComposerOpen(true); }, []);
+  // "Edit colours": open the composer already loaded with the selection's text and its colours (as
+  // truecolour stops, so they're exact) for tweaking. The composer spreads them as a gradient.
+  const openColourEditor = useCallback((seed: { text: string; codes: string }) => {
+    setComposerSeed(seed.text.trim());
+    setComposerCodes(seed.codes);
+    setComposerMode('html');
+    setComposerOpen(true);
+  }, []);
   useEffect(() => {
     const onCtx = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
@@ -153,10 +164,13 @@ export function App() {
       // Over the output there's always Find; in the command box we only step in for a selection,
       // so right-clicking with nothing selected keeps the native menu (Paste + spelling suggestions).
       if (inInput && !text) return;
-      // Selected game-coloured output can also be copied back as backtick colour codes.
+      // Selected game-coloured output can also be copied back as backtick colour codes (truecolour or
+      // xterm), or loaded into the composer with its colours. Captured now, while the selection is live.
       const codes = inOutput && text ? selectionColourCodes() : null;
+      const xcodes = inOutput && text ? selectionXtermCodes() : null;
+      const colourSeed = inOutput && text ? selectionColourSeed() : null;
       e.preventDefault();
-      setCtxMenu({ x: e.clientX, y: e.clientY, text, codes, inOutput, inInput });
+      setCtxMenu({ x: e.clientX, y: e.clientY, text, codes, xcodes, colourSeed, inOutput, inInput });
     };
     document.addEventListener('contextmenu', onCtx);
     return () => document.removeEventListener('contextmenu', onCtx);
@@ -560,9 +574,19 @@ export function App() {
               🎨 Colour composer
             </button>
           )}
+          {ctxMenu.colourSeed && (
+            <button type="button" className="ctx-item" onClick={() => { openColourEditor(ctxMenu.colourSeed!); setCtxMenu(null); }}>
+              🖌️ Edit colours
+            </button>
+          )}
           {ctxMenu.codes && (
             <button type="button" className="ctx-item" onClick={() => { void navigator.clipboard.writeText(ctxMenu.codes!); setCtxMenu(null); }}>
-              🎨 Copy colour codes
+              🎨 Copy colour codes (HTML)
+            </button>
+          )}
+          {ctxMenu.xcodes && (
+            <button type="button" className="ctx-item" onClick={() => { void navigator.clipboard.writeText(ctxMenu.xcodes!); setCtxMenu(null); }}>
+              🎨 Copy xterm codes
             </button>
           )}
         </div>
@@ -571,6 +595,8 @@ export function App() {
       {composerOpen && (
         <ColourComposer
           initialText={composerSeed}
+          initialCodes={composerCodes}
+          initialMode={composerMode}
           presets={settings.presets}
           htmlPresets={settings.htmlPresets}
           onSavePreset={(p, mode) => {

@@ -53,6 +53,8 @@ export function InputBar({ session, minLines, sendMode, spellCheckInput, onJumpT
   const [pickerOpen, setPickerOpen] = useState(false);
   const histIdx = useRef<number | null>(null);   // null = not browsing history
   const draft = useRef('');
+  // What Escape last cleared, so a second Escape can bring it back (one-level undo for a stray wipe).
+  const cleared = useRef('');
   // Each channel tab keeps its OWN half-typed draft. The box isn't remounted when you switch tabs in
   // the same world, so without this a half-finished emote on Main would follow you to Tells. We stash
   // the text under the tab you leave and restore the tab you land on.
@@ -213,7 +215,21 @@ export function InputBar({ session, minLines, sendMode, spellCheckInput, onJumpT
       if (entrySends(sendMode, { mod: e.ctrlKey || e.metaKey, shift: e.shiftKey, value })) { e.preventDefault(); send(); return; }
       return;
     }
-    if (e.key === 'Escape') { setValue(''); histIdx.current = null; return; }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      histIdx.current = null;
+      // Clear on a box with text (stashing it); on an already-empty box, restore the last thing
+      // Escape cleared. So a stray Escape is undone with one more Escape, and nothing is lost.
+      if (value) {
+        cleared.current = value;
+        setValue('');
+      } else if (cleared.current) {
+        const back = cleared.current;
+        setValue(back);
+        requestAnimationFrame(() => { const el2 = ref.current; if (el2) { el2.focus(); el2.setSelectionRange(el2.value.length, el2.value.length); } });
+      }
+      return;
+    }
 
     const caretOnFirstLine = el.value.lastIndexOf('\n', el.selectionStart - 1) === -1;
     const caretOnLastLine = el.value.indexOf('\n', el.selectionEnd) === -1;
