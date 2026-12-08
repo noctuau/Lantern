@@ -6,7 +6,7 @@
  * and the whole thing ends with `w so a paste doesn't bleed. Colours are read as displayed, so an
  * xterm or palette colour comes out as its resolved hex (and, for xterm copy, maps back to an index).
  */
-import { hexToXterm } from './gradient';
+import { hexToXterm, xtermHex, type ColourMode } from './gradient';
 
 export interface ColourSeg { text: string; hex: string | null } // hex null = the pane's default colour
 
@@ -108,14 +108,23 @@ export function selectionXtermCodes(): string | null {
 
 /**
  * The selection as a seed for the colour composer: its plain text, plus the distinct colours it uses
- * (consecutive duplicates merged) as a space-separated #rrggbb list to load as gradient stops. Null
+ * (consecutive duplicates merged) to load as gradient stops, and which colour system to open in. Null
  * if the selection holds no colour.
+ *
+ * Mode: prefer xterm when EVERY colour is an exact xterm-256 palette colour (so it round-trips with no
+ * loss — e.g. text the game coloured with `NNN codes); otherwise HTML truecolour, which keeps the
+ * colours exactly as displayed (truecolour gradients, or theme-tinted base colours xterm can't match).
  */
-export function selectionColourSeed(): { text: string; codes: string } | null {
+export function selectionColourSeed(): { text: string; codes: string; mode: ColourMode } | null {
   const segs = selectionSegments();
   if (!segs) return null;
   const text = segs.map((s) => s.text).join('');
   const hexes: string[] = [];
   for (const s of segs) if (s.hex && s.hex !== hexes[hexes.length - 1]) hexes.push(s.hex);
-  return hexes.length ? { text, codes: hexes.join(' ') } : null;
+  if (!hexes.length) return null;
+  const xterm = hexes.map((h) => hexToXterm(h));
+  const allExact = hexes.every((h, i) => xtermHex(xterm[i]).toLowerCase() === h.toLowerCase());
+  return allExact
+    ? { text, codes: xterm.map((n) => String(n).padStart(3, '0')).join(' '), mode: 'xterm' }
+    : { text, codes: hexes.join(' '), mode: 'html' };
 }

@@ -54,4 +54,12 @@ assert.equal(
 assert.equal(buildXtermCodes([{ text: 'plain', hex: null }]), '');
 assert.equal(buildXtermCodes([]), '');
 
+/* ---------- selectionColourSeed mode choice (pure part: via exported helpers) ---------- */
+// The rule: xterm when every colour round-trips exactly (xtermHex(hexToXterm(h)) === h), else HTML.
+// Exact cube colours → xterm feasible.
+const exactXterm = ['#5fafd7', xtermHex(240)];
+assert.ok(exactXterm.every((h) => xtermHex(hexToXterm(h)).toLowerCase() === h.toLowerCase()), 'exact xterm colours round-trip');
+// An off-palette truecolour does NOT round-trip, so the seed must fall back to HTML.
+assert.ok(xtermHex(hexToXterm('#5eafd6')).toLowerCase() !== '#5eafd6', 'near-miss truecolour is not exact → HTML');
+
 console.log('test-colourcodes: all assertions passed');

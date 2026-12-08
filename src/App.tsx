@@ -48,7 +48,7 @@ export function App() {
   const [composerSeed, setComposerSeed] = useState('');
   const [composerCodes, setComposerCodes] = useState<string | undefined>(undefined);
   const [composerMode, setComposerMode] = useState<ColourMode | undefined>(undefined);
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; text: string; codes: string | null; xcodes: string | null; colourSeed: { text: string; codes: string } | null; inOutput: boolean; inInput: boolean } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; text: string; codes: string | null; xcodes: string | null; colourSeed: { text: string; codes: string; mode: ColourMode } | null; inOutput: boolean; inInput: boolean } | null>(null);
   // Bumped to open the find bar in whichever pane is on screen (Ctrl+F, the ☰ menu, the right-click
   // menu). An optional query pre-fills the box — the right-click uses the selected text.
   const [findReq, setFindReq] = useState<{ tick: number; query?: string }>({ tick: 0 });
@@ -146,10 +146,10 @@ export function App() {
   const openComposer = useCallback((seed: string) => { setComposerSeed(seed.trim()); setComposerCodes(undefined); setComposerMode(undefined); setComposerOpen(true); }, []);
   // "Edit colours": open the composer already loaded with the selection's text and its colours (as
   // truecolour stops, so they're exact) for tweaking. The composer spreads them as a gradient.
-  const openColourEditor = useCallback((seed: { text: string; codes: string }) => {
+  const openColourEditor = useCallback((seed: { text: string; codes: string; mode: ColourMode }) => {
     setComposerSeed(seed.text.trim());
     setComposerCodes(seed.codes);
-    setComposerMode('html');
+    setComposerMode(seed.mode);
     setComposerOpen(true);
   }, []);
   useEffect(() => {
