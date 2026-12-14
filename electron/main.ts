@@ -14,6 +14,11 @@ import { PuebloFilter } from '../shared/pueblo';
 import { MxpFilter } from '../shared/mxp';
 import { refreshProfiles, refreshOneProfile, readProfileCache, lookupProfile } from './profiles';
 
+// Trigger/alert sounds are synthesised beeps (src/lib/sound.ts). Chromium otherwise gates all audio
+// behind a user gesture, so a beep fired by incoming game text (which involves no click) gets dropped
+// silently. This lets Lantern's own sounds play whenever a trigger fires, regardless of other media.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 interface Session {
   id: string;
   world: World;
@@ -459,6 +464,84 @@ ipcMain.handle('settings:set', (_e, settings: Record<string, unknown>) => {
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
   if (Array.isArray(settings?.spellLanguages)) applySpellLanguages(settings.spellLanguages as string[]);
+});
+
+/* ---------- IPC: backup (export / import everything as one file) ---------- */
+
+// One portable file that carries a whole Lantern profile between machines: every world (with its
+// aliases/triggers/timers/channels/highlights), the app settings (fonts, palette, colour presets,
+// spelling, My Haven), the per-world Lua scripts, and the My Haven photo cache. Import replaces the
+// current profile and restarts, so nothing is left half-applied.
+const profilesFile = () => path.join(app.getPath('userData'), 'profiles.json');
+
+function buildBackup() {
+  const worlds = loadWorlds();
+  const scripts: Record<string, string> = {};
+  for (const w of worlds) {
+    try { const t = fs.readFileSync(scriptFile(w.id), 'utf-8'); if (t) scripts[w.id] = t; } catch { /* no script for this world */ }
+  }
+  let profiles: unknown = null;
+  try { profiles = JSON.parse(fs.readFileSync(profilesFile(), 'utf-8')); } catch { /* no My Haven cache yet */ }
+  return {
+    app: 'lantern', kind: 'backup', format: 1,
+    exportedAt: new Date().toISOString(),
+    appVersion: app.getVersion(),
+    worlds, settings: readSettings(), scripts, profiles,
+  };
+}
+
+ipcMain.handle('backup:export', async () => {
+  const stamp = new Date().toISOString().slice(0, 10);
+  const res = await dialog.showSaveDialog(win!, {
+    title: 'Export all Lantern data',
+    defaultPath: `lantern-backup-${stamp}.json`,
+    filters: [{ name: 'Lantern backup', extensions: ['json'] }],
+  });
+  if (res.canceled || !res.filePath) return { canceled: true };
+  const data = buildBackup();
+  fs.writeFileSync(res.filePath, JSON.stringify(data, null, 2));
+  return { canceled: false, file: res.filePath, worlds: data.worlds.length };
+});
+
+ipcMain.handle('backup:import', async () => {
+  const res = await dialog.showOpenDialog(win!, {
+    title: 'Import Lantern data',
+    filters: [{ name: 'Lantern backup', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }],
+    properties: ['openFile'],
+  });
+  if (res.canceled || !res.filePaths[0]) return { canceled: true };
+  let data: any;
+  try { data = JSON.parse(fs.readFileSync(res.filePaths[0], 'utf-8')); }
+  catch { return { error: 'That file is not valid JSON, so it can’t be a Lantern backup.' }; }
+  if (!data || data.app !== 'lantern' || data.kind !== 'backup' || !Array.isArray(data.worlds)) {
+    return { error: 'That doesn’t look like a Lantern backup file.' };
+  }
+  const n = data.worlds.length;
+  const choice = await dialog.showMessageBox(win!, {
+    type: 'warning',
+    buttons: ['Import and restart', 'Cancel'],
+    defaultId: 0, cancelId: 1,
+    title: 'Import Lantern data',
+    message: `Import ${n} world${n === 1 ? '' : 's'} and your settings?`,
+    detail: 'This replaces the worlds, settings, colour presets and scripts currently in Lantern. Lantern will restart to load them.',
+  });
+  if (choice.response !== 0) return { canceled: true };
+  saveWorlds(data.worlds as World[]);
+  if (data.settings && typeof data.settings === 'object') {
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+    fs.writeFileSync(settingsFile(), JSON.stringify(data.settings, null, 2));
+  }
+  if (data.scripts && typeof data.scripts === 'object') {
+    for (const [wid, text] of Object.entries(data.scripts)) {
+      if (typeof text === 'string') { try { fs.writeFileSync(scriptFile(wid), text); } catch { /* skip one bad script */ } }
+    }
+  }
+  if (data.profiles && typeof data.profiles === 'object') {
+    try { fs.writeFileSync(profilesFile(), JSON.stringify(data.profiles)); } catch { /* photo cache is optional */ }
+  }
+  app.relaunch();
+  app.exit(0);
+  return { canceled: false, worlds: n };
 });
 
 /* ---------- spell check ---------- */

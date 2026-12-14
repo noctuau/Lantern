@@ -47,6 +47,12 @@ declare global {
         get(): Promise<Record<string, unknown> | null>;
         set(settings: Record<string, unknown>): Promise<void>;
       };
+      backup: {
+        /** Write every world, setting, colour preset, script and the My Haven cache to one .json file the user picks. */
+        export(): Promise<{ canceled: true } | { canceled: false; file: string; worlds: number }>;
+        /** Pick a backup file; after a confirm prompt it replaces the current profile and restarts Lantern. Returns on cancel or error only. */
+        import(): Promise<{ canceled: true } | { error: string }>;
+      };
       spell: {
         languages(): Promise<{ available: string[]; active: string[] }>;
       };

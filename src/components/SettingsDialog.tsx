@@ -1,5 +1,5 @@
 /** App settings: fonts and sizes for the output pane and the command box. Changes preview live; Cancel reverts. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { applySettings, normalizeSettings, DEFAULT_SETTINGS, FALLBACK_FONTS, PALETTES, resolvePalette, MAX_CUSTOM_COLOURS, type AppSettings, type PaletteName, type CustomColour, type SendMode } from '../lib/settings';
 import { FontPicker } from './FontPicker';
 import { ColourPicker } from './ColourPicker';
@@ -31,13 +31,14 @@ const LANG_LABELS: Record<string, string> = {
 };
 const langLabel = (c: string) => LANG_LABELS[c] ?? c;
 
-export type SettingsTab = 'text' | 'colours' | 'presets' | 'spelling' | 'myhaven' | 'about';
+export type SettingsTab = 'text' | 'colours' | 'presets' | 'spelling' | 'myhaven' | 'backup' | 'about';
 const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
   { id: 'text', label: 'Text & layout' },
   { id: 'colours', label: 'Colours' },
   { id: 'presets', label: 'Presets' },
   { id: 'spelling', label: 'Spelling' },
   { id: 'myhaven', label: 'My Haven' },
+  { id: 'backup', label: 'Backup' },
   { id: 'about', label: 'About' },
 ];
 
@@ -93,6 +94,18 @@ export function SettingsDialog({ settings, fonts, onSave, onClose, initialTab = 
     [list[i], list[j]] = [list[j], list[i]];
     return { ...x, [key]: list };
   });
+  // Drag-and-drop reorder: lift row `from` out and drop it where row `to` sits, so a long jump
+  // is one drag instead of tapping ↑/↓ dozens of times. The ↑/↓ buttons stay as a keyboard/precise
+  // fallback. dragFrom holds the grabbed row; dragOver drives the drop-line highlight.
+  const dragFrom = useRef<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const reorderPreset = (key: PresetKey, from: number, to: number) => setS((x) => {
+    const list = x[key].slice();
+    if (from === to || from < 0 || from >= list.length || to < 0 || to >= list.length) return x;
+    const [moved] = list.splice(from, 1);
+    list.splice(to, 0, moved);
+    return { ...x, [key]: list };
+  });
   const removePreset = (key: PresetKey, i: number) => setS((x) => ({ ...x, [key]: x[key].filter((_, j) => j !== i) }));
   const addPreset = (key: PresetKey) => setS((x) => ({ ...x, [key]: [...x[key], { name: `Preset ${x[key].length + 1}`, codes: '' }] }));
   const resetPresets = (key: PresetKey) => setS((x) => ({ ...x, [key]: (key === 'htmlPresets' ? HTML_PRESETS : GRADIENT_PRESETS).map((p) => ({ ...p })) }));
@@ -110,7 +123,17 @@ export function SettingsDialog({ settings, fonts, onSave, onClose, initialTab = 
         {list.map((p, i) => {
           const codes = parseCodes(p.codes, html ? 'html' : 'xterm');
           return (
-            <div key={i} className="preset-edit">
+            <div
+              key={i}
+              className={`preset-edit${dragOver === i && dragFrom.current !== null && dragFrom.current !== i ? ' drop-target' : ''}`}
+              onDragOver={(e) => { if (dragFrom.current !== null) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dragOver !== i) setDragOver(i); } }}
+              onDrop={(e) => { e.preventDefault(); const from = dragFrom.current; dragFrom.current = null; setDragOver(null); if (from !== null) reorderPreset(key, from, i); }}>
+              <span
+                className="preset-grip"
+                title="Drag to reorder"
+                draggable
+                onDragStart={(e) => { dragFrom.current = i; setDragOver(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); }}
+                onDragEnd={() => { dragFrom.current = null; setDragOver(null); }}>⠿</span>
               <input className="preset-name" value={p.name} title="Preset name" onChange={(e) => setPreset(key, i, { name: e.target.value })} />
               <input className="mono preset-codes" value={p.codes} title={html ? 'HTML colour codes (#rrggbb)' : 'xterm colour codes'} spellCheck={false} onChange={(e) => setPreset(key, i, { codes: e.target.value })} />
               <div className="preset-strip" title={`${codes.length} colour${codes.length === 1 ? '' : 's'}`}>
@@ -310,7 +333,7 @@ export function SettingsDialog({ settings, fonts, onSave, onClose, initialTab = 
 
             {tab === 'presets' && (<>
               <h3>Colour composer presets</h3>
-              <p className="hint">The gradients the 🎨 Colour composer offers, in the order its dropdown shows them. Rename, reorder, delete, or add your own. The composer's "Save as preset…" button adds whatever you have built there. Changes apply when you Save.</p>
+              <p className="hint">The gradients the 🎨 Colour composer offers, in the order its dropdown shows them. Rename, delete, or add your own — drag the ⠿ handle (or use ↑↓) to reorder. The composer's "Save as preset…" button adds whatever you have built there. Changes apply when you Save.</p>
               <div className="preset-subtabs">
                 <button type="button" className={`preset-subtab ${presetTab === 'presets' ? 'active' : ''}`} onClick={() => setPresetTab('presets')}>Xterm (0-255)</button>
                 <button type="button" className={`preset-subtab ${presetTab === 'htmlPresets' ? 'active' : ''}`} onClick={() => setPresetTab('htmlPresets')}>HTML (truecolour)</button>
@@ -340,6 +363,8 @@ export function SettingsDialog({ settings, fonts, onSave, onClose, initialTab = 
 
             {tab === 'myhaven' && <MyHavenTab />}
 
+            {tab === 'backup' && <BackupTab />}
+
             {tab === 'about' && (
               <AboutTab checkOnStart={s.checkUpdates} onCheckOnStart={(v) => set('checkUpdates', v)} update={update} onUpdate={(u) => onUpdate?.(u)} />
             )}
@@ -355,6 +380,42 @@ export function SettingsDialog({ settings, fonts, onSave, onClose, initialTab = 
       </form>
     </div>
   );
+}
+
+/** Export the whole profile to one file, or import one (which replaces everything and restarts). */
+function BackupTab() {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const doExport = async () => {
+    setBusy(true); setMsg(null); setErr(false);
+    try {
+      const r = await window.lantern.backup.export();
+      if (!r.canceled) setMsg(`Saved ${r.worlds} world${r.worlds === 1 ? '' : 's'} and all your settings to:\n${r.file}`);
+    } catch { setErr(true); setMsg('Export failed.'); }
+    setBusy(false);
+  };
+  const doImport = async () => {
+    setBusy(true); setMsg(null); setErr(false);
+    try {
+      const r = await window.lantern.backup.import();        // success restarts Lantern, so it won't return
+      if ('error' in r) { setErr(true); setMsg(r.error); }
+    } catch { setErr(true); setMsg('Import failed.'); }
+    setBusy(false);
+  };
+
+  return (<>
+    <h3>Backup &amp; transfer</h3>
+    <p className="hint">Save everything — every world with its aliases, triggers, timers, channels and highlights, your settings and colour presets, per-world scripts, and the My Haven photo cache — to a single file. Copy that file to another computer and import it there to set up Lantern exactly as it is here.</p>
+    <div className="row" style={{ gap: 8 }}>
+      <button type="button" className="btn primary" disabled={busy} onClick={doExport}>Export all data…</button>
+      <button type="button" className="btn" disabled={busy} onClick={doImport}>Import data…</button>
+    </div>
+    <p className="hint">Importing <strong>replaces</strong> everything currently in Lantern and then restarts the app. You’ll be asked to confirm first.</p>
+    <p className="hint">The backup can include your worlds’ auto-connect lines, which may hold a character login. Keep the file private and only move it between your own devices.</p>
+    {msg && <p className="hint" style={{ whiteSpace: 'pre-wrap', color: err ? 'var(--danger)' : undefined }}>{msg}</p>}
+  </>);
 }
 
 /** My Haven profile cache: a manual refresh (never automatic — it's ~40 page loads) plus a status line. */

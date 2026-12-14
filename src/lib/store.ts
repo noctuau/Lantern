@@ -20,7 +20,7 @@ import type { World, SendTo, Timer, ChannelTab } from '../../shared/types';
 import { applyHighlights, splitSend, expandCommand, TimerScheduler, type Outgoing, type Match } from './automation';
 import { classifyLine, logPrefix, commandCaptureTab, type Route } from './channels';
 import { lineHtml } from './loghtml';
-import { playSound, soundVolume } from './sound';
+import { playSound, playBlip, soundVolume } from './sound';
 import { LuaSession, type LuaHost, type NoteSpan, type Scripted, type ScriptKind } from './lua';
 import { getLuaFactory } from './lua-wasm';
 import { setProfileCapture } from './profileview';
@@ -106,7 +106,6 @@ class Store {
   private lastFlush = 0;
   private lastPing = 0;
   private lastTriggerSound = 0;
-  private audio: AudioContext | null = null;
 
   subscribe = (cb: () => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
   getSnapshot = () => this.snapshot;
@@ -484,21 +483,9 @@ class Store {
   /** A short, quiet blip for tabs set to badge+sound; at most one every couple of seconds. */
   private ping() {
     const now = Date.now();
-    const vol = soundVolume();
-    if (now - this.lastPing < PING_GAP_MS || typeof AudioContext === 'undefined' || vol <= 0) return;
+    if (now - this.lastPing < PING_GAP_MS || soundVolume() <= 0) return;
     this.lastPing = now;
-    try {
-      this.audio ??= new AudioContext();
-      const ctx = this.audio;
-      if (ctx.state === 'suspended') void ctx.resume();
-      const osc = ctx.createOscillator(); const gain = ctx.createGain();
-      osc.type = 'sine'; osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.5 * vol, ctx.currentTime + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(); osc.stop(ctx.currentTime + 0.2);
-    } catch { /* no audio device, or autoplay blocked: the badge still shows */ }
+    playBlip(); // shares sound.ts's one context + resume-then-schedule, so it isn't dropped either
   }
 
   /** Output from a trigger, alias, timer or script: to the game (echoed, not in history) or to the pane as a note. */

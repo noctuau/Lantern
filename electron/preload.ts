@@ -45,6 +45,10 @@ contextBridge.exposeInMainWorld('lantern', {
     get: () => ipcRenderer.invoke('settings:get'),
     set: (settings: unknown) => ipcRenderer.invoke('settings:set', settings),
   },
+  backup: {
+    export: () => ipcRenderer.invoke('backup:export'),
+    import: () => ipcRenderer.invoke('backup:import'),
+  },
   spell: {
     languages: () => ipcRenderer.invoke('spell:languages'),
   },

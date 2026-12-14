@@ -548,7 +548,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .customcol-list { display: flex; flex-direction: column; gap: 6px; }
 /* Settings › Presets: the colour composer's gradient list */
 .preset-list { display: flex; flex-direction: column; gap: 4px; max-height: 58vh; overflow-y: auto; padding-right: 4px; scrollbar-color: var(--line) transparent; }
-.preset-edit { display: flex; align-items: center; gap: 6px; }
+.preset-edit { display: flex; align-items: center; gap: 6px; border-top: 2px solid transparent; }
+.preset-edit.drop-target { border-top-color: var(--accent); }
+.preset-grip { flex: 0 0 auto; cursor: grab; color: var(--fg-muted); font-size: 16px; line-height: 1; padding: 2px 2px; user-select: none; border-radius: 4px; }
+.preset-grip:hover { color: var(--fg); background: var(--bg-3); }
+.preset-grip:active { cursor: grabbing; }
 .preset-edit input.preset-name { flex: 0 0 160px; width: 160px; }
 .preset-edit input.preset-codes { flex: 1 1 auto; width: auto; min-width: 0; font-size: 12px; }
 .preset-strip { display: flex; width: 96px; height: 20px; flex-shrink: 0; border-radius: 4px; overflow: hidden; border: 1px solid var(--line); background: var(--bg); }
