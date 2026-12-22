@@ -39,9 +39,19 @@ const MAX_LINES = 20;
 const MIN_LINES = 5;
 const BOX_PADDING = 18; // vertical padding + border of .input
 
+// Command drafts for every open session, by session id then channel-tab id, kept at module scope so
+// they outlive the component. App.tsx keys the InputBar by session id, so switching to another open
+// world REMOUNTS it from scratch — a half-typed pose held only in React state (and the Escape-undo
+// buffer) was being wiped and left unrecoverable. Stashing drafts here means leaving a world and coming
+// back restores exactly what was in the box. Cleared on app restart, like the rest of the live session.
+const draftCache: Record<string, Record<string, string>> = {};
+
 export function InputBar({ session, minLines, sendMode, spellCheckInput, onJumpToLatest, onResize, onSend, onReconnect, registerInsert, registerGetSelection, registerFocus, onColour, onHighlight }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  const [value, setValue] = useState('');
+  // This session's drafts within the shared cache (the key never changes for a given mount). Starting
+  // value is whatever was last in the box for the tab we're opening on, so a world switch is seamless.
+  const worldDrafts = (draftCache[session.id] ??= {});
+  const [value, setValue] = useState(() => worldDrafts[session.view] ?? '');
   const [lines, setLines] = useState(Math.max(MIN_LINES, minLines));
   // On-demand spell check: when live spell check is off, this turns the native checker on for the
   // box until the next send, so a quick check costs nothing the rest of the time.
@@ -57,8 +67,9 @@ export function InputBar({ session, minLines, sendMode, spellCheckInput, onJumpT
   const cleared = useRef('');
   // Each channel tab keeps its OWN half-typed draft. The box isn't remounted when you switch tabs in
   // the same world, so without this a half-finished emote on Main would follow you to Tells. We stash
-  // the text under the tab you leave and restore the tab you land on.
-  const tabDrafts = useRef<Record<string, string>>({});
+  // the text under the tab you leave and restore the tab you land on. Points at this session's slice of
+  // the module cache above, so these per-tab drafts survive a world switch too.
+  const tabDrafts = useRef<Record<string, string>>(worldDrafts);
   const prevView = useRef(session.view);
   const valueRef = useRef(value);
 
@@ -78,6 +89,10 @@ export function InputBar({ session, minLines, sendMode, spellCheckInput, onJumpT
     }
     ref.current?.focus();
   }, [session.view]);
+  // Leaving this world (App.tsx remounts the InputBar per session) flushes the tab you're looking at
+  // into the cache, so the pose is waiting in the box when you switch back. Tabs you'd already left
+  // were stashed as you left them by the effect above.
+  useEffect(() => () => { tabDrafts.current[prevView.current] = valueRef.current; }, []);
   // Let the parent focus the box on demand (a plain click in the output hands focus back here).
   useEffect(() => { registerFocus?.(() => ref.current?.focus()); }, [registerFocus]);
 
